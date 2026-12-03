@@ -77,11 +77,6 @@ Facility_Block::    INCBIN "gfx/blocksets/facility.bst"
 
 SECTION "Tilesets 3", ROMX
 
-RedsHouse1_GFX::
-RedsHouse2_GFX::    INCBIN "gfx/tilesets/reds_house.2bpp"
-RedsHouse1_Block::
-RedsHouse2_Block::  INCBIN "gfx/blocksets/reds_house.bst"
-
 Cemetery_GFX::      INCBIN "gfx/tilesets/cemetery.2bpp"
 Cemetery_Block::    INCBIN "gfx/blocksets/cemetery.bst"
 Lobby_GFX::         INCBIN "gfx/tilesets/lobby.2bpp"
@@ -122,9 +117,9 @@ ENDC
 Cavern_Block::      INCBIN "gfx/blocksets/cavern.bst"
 
 
+SECTION "Reds House Tileset", ROMX
 
-
-
-
-
-
+RedsHouse1_GFX::
+RedsHouse2_GFX::    INCBIN "gfx/tilesets/reds_house.2bpp"
+RedsHouse1_Block::
+RedsHouse2_Block::  INCBIN "gfx/blocksets/reds_house.bst"
