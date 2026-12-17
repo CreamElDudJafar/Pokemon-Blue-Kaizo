@@ -248,10 +248,19 @@ Paragraph::
 
 PageChar::
 	push de
+	ld a, [wDexNavigationKeys]
+	and a
+	jr z, .normalPrompt
+	callfar Pokedex_WaitForPageInput
+	jr nc, .clearPage
+	pop de
+	jp DoneText
+.normalPrompt
 	ld a, '▼'
 	ldcoord_a 18, 16
 	call ProtectedDelay3
 	call ManualTextScroll
+.clearPage
 	hlcoord 1, 10
 	lb bc, 7, 18
 	call ClearScreenArea
