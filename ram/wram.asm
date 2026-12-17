@@ -248,7 +248,8 @@ wPlayerMonNumber:: db
 ; the address of the menu cursor's current location within wTileMap
 wMenuCursorLocation:: dw
 
-	ds 2
+wDexEntrySpecies:: db
+wDexNavigationKeys:: db
 
 ; how many times should HandleMenuInput poll the joypad state before it returns?
 wMenuJoypadPollCount:: db
@@ -268,7 +269,7 @@ wMenuWatchMovingOutOfBounds:: db
 
 wTradeCenterPointerTableIndex:: db
 
-	ds 1
+wPokedexModeSelect:: db
 
 ; destination pointer for text output
 ; this variable is written to, but is never read from
@@ -322,7 +323,7 @@ wMenuWrappingEnabled:: db
 ; whether to check for 180-degree turn (0 = don't, 1 = do)
 wCheckFor180DegreeTurn:: db
 
-	ds 1
+wStatusScreenBrowseParty:: db
 
 wToggleableObjectIndex:: db
 
@@ -403,8 +404,7 @@ wAnimationType:: db
 wMoveListCounter:: db
 wMoveListOffset:: db
 wMovePrintCounter:: db
-wPokedexModeSelect:: db
-	ds 26
+	ds 27
 wAnimPalette:: db
 
 NEXTU

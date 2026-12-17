@@ -415,31 +415,47 @@ IsPokemonBitSet:
 ; function to display pokedex data from outside the pokedex
 ShowPokedexData:
 	xor a
+	ld [wDexNavigationKeys], a
 	ld [wPokedexModeSelect], a
 	call GBPalWhiteOutWithDelay3
 	call ClearScreen
 	call UpdateSprites
 	callfar LoadPokedexTilePatterns ; load pokedex tiles
+	jr ShowPokedexDataCommon
 
 ; function to display pokedex data from inside the pokedex
 ShowPokedexDataInternal:
+	ld a, PAD_B
+	ld [wDexNavigationKeys], a
+
+ShowPokedexDataCommon:
+	ld a, [wPokedexNum]
+	ld [wDexEntrySpecies], a
 	ld hl, wStatusFlags2
 	set BIT_NO_AUDIO_FADE_OUT, [hl]
 	ld a, $33 ; 3/7 volume
 	ldh [rAUDVOL], a
-	call GBPalWhiteOut ; zero all palettes
-	call ClearScreen
-	ld a, [wPokedexNum]
-	ld [wCurPartySpecies], a
-	push af
-	ld b, SET_PAL_POKEDEX
-	call RunPaletteCommand
-	pop af
-	ld [wPokedexNum], a
 	ldh a, [hTileAnimations]
 	push af
 	xor a
 	ldh [hTileAnimations], a
+	ld a, [wDexNavigationKeys]
+	and a
+	jr z, .redrawCurrentPokemon
+	ld de, PokedexDataUI
+	ld hl, vChars1 tile $4d
+	lb bc, BANK(PokedexDataUI), 2
+	call CopyVideoDataDouble
+
+.redrawCurrentPokemon
+	call GBPalWhiteOut
+	call ClearScreen
+	ld a, [wDexEntrySpecies]
+	ld [wCurPartySpecies], a
+	ld b, SET_PAL_POKEDEX
+	call RunPaletteCommand
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
 
 	hlcoord 0, 0
 	ld de, 1
@@ -467,6 +483,7 @@ ShowPokedexDataInternal:
 	ldcoord_a 0, 17
 	ld a, $6e ; lower right corner tile
 	ldcoord_a 19, 17
+	call DrawPokedexDataArrows
 
 	hlcoord 0, 9
 	ld de, PokedexDataDividerLine
@@ -476,6 +493,8 @@ ShowPokedexDataInternal:
 	ld de, HeightWeightText
 	call PlaceString
 
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
 	call GetMonName
 	hlcoord 9, 2
 	call PlaceString
@@ -602,26 +621,70 @@ ShowPokedexDataInternal:
 	call TextCommandProcessor ; print pokedex description text
 	xor a
 	ldh [hClearLetterPrintingDelayFlags], a
+	ld a, [wDexNavigationKeys]
+	ld b, a
+	ldh a, [hJoy5]
+	and b
+	jr nz, .handlePageInput
 	jr .waitForButtonPress
 
 .showStats
-	ld a, [wPokedexNum]
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
 	ld [wCurSpecies], a
 	call GetMonHeader
 	call Pokedex_PrintStatsText
-	jr .exitDataPage
+	jr .handlePageInput
 
 .showMoves
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
 	call Pokedex_PrintMovesText
-	jr .exitDataPage
+	jr .handlePageInput
 
 .waitForButtonPress
-	call JoypadLowSensitivity
+	call Pokedex_WaitFinalPageInput
+
+.handlePageInput
+	ld a, [wDexNavigationKeys]
+	ld b, a
 	ldh a, [hJoy5]
-	and PAD_A | PAD_B
-	jr z, .waitForButtonPress
+	and b
+	bit B_PAD_B, a
+	jr nz, .exitDataPage
+	bit B_PAD_LEFT, a
+	jr nz, .previousPokemon
+	bit B_PAD_RIGHT, a
+	jr nz, .nextPokemon
+	jr .exitDataPage
+
+.previousPokemon
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
+	call IndexToPokedex
+	call SeekToPreviousSeenPokemon
+	jr c, .waitForButtonPress
+	jr .changedPokemon
+
+.nextPokemon
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
+	call IndexToPokedex
+	call SeekToNextSeenPokemon
+	jr c, .waitForButtonPress
+.changedPokemon
+	call PokedexToIndex
+	ld [wDexEntrySpecies], a
+	xor a
+	ld [wMoveListOffset], a
+	ld [wMoveListCounter], a
+	jp .redrawCurrentPokemon
 
 .exitDataPage
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
+	xor a
+	ld [wDexNavigationKeys], a
 	pop af
 	ldh [hTileAnimations], a
 	call GBPalWhiteOut
@@ -736,7 +799,7 @@ Pokedex_PrintStatsText:
 	hlcoord 5, 10
 	ld de, EvolutionsText
 	call PlaceString
-	ld a, [wPokedexNum]
+	ld a, [wDexEntrySpecies]
 	ld [wWhichPokemon], a
 	ld [wCurPartySpecies], a
 	farcall PrepareEvolutionData
@@ -844,11 +907,7 @@ Pokedex_PrintStatsText:
 	inc de
 	jp .loopEvolutionData
 .waitEvolutionPage
-	call JoypadLowSensitivity
-	ldh a, [hJoy5]
-	and PAD_A | PAD_B
-	jr z, .waitEvolutionPage
-	ret
+	jp Pokedex_WaitFinalPageInput
 
 EvolutionsText:
 	db "EVOLUTIONS@"
@@ -864,7 +923,7 @@ EvolveLVLText:
 ; Build and display the current monster's level-up moves followed by its
 ; compatible TM/HM moves. Five entries are shown per page.
 Pokedex_PrintMovesText:
-	ld a, [wPokedexNum]
+	ld a, [wDexEntrySpecies]
 	ld [wWhichPokemon], a
 	ld [wCurPartySpecies], a
 	callfar PrepareLevelUpMoveList
@@ -916,6 +975,8 @@ Pokedex_PrintMovesText:
 	jr nz, .levelPage
 
 	; Switch to TM/HM compatibility pages.
+	ld a, [wDexEntrySpecies]
+	ld [wCurPartySpecies], a
 	callfar GetTMMoves
 	xor a
 	ld [wMoveListOffset], a
@@ -973,23 +1034,23 @@ Pokedex_PrintMovesText:
 	ret
 
 ; Flash the normal Pokédex continuation arrow at the lower-right.
-; Carry = B (leave the current custom page). A advances.
-Pokedex_WaitForPageInput:
+; Carry = B or an available browsing direction. A advances.
+Pokedex_WaitForPageInput::
 	hlcoord 18, 16
 	ld a, h
 	ld [wMenuCursorLocation], a
 	ld a, l
 	ld [wMenuCursorLocation + 1], a
 
-	; A always advances in PokedexPromptMultiButton; B interrupts.
-	ld a, PAD_B
+	ld a, [wDexNavigationKeys]
 	ld [wMenuWatchedKeys], a
 	callfar PokedexPromptMultiButton
 
+	ld a, [wDexNavigationKeys]
+	ld b, a
 	ldh a, [hJoy5]
-	bit B_PAD_B, a
+	and b
 	jr nz, .cancel
-	and a
 	ret
 .cancel
 	scf
@@ -999,14 +1060,84 @@ Pokedex_WaitForPageInput:
 Pokedex_WaitMovePageInput:
 	jp Pokedex_WaitForPageInput
 
-; Final custom pages wait for A/B without showing a continuation arrow.
+; Final pages have no continuation arrow.
 Pokedex_WaitFinalPageInput:
 .wait
 	call JoypadLowSensitivity
+	ld a, [wDexNavigationKeys]
+	or PAD_A | PAD_B
+	ld b, a
 	ldh a, [hJoy5]
-	and PAD_A | PAD_B
+	and b
 	jr z, .wait
 	ret
+
+DrawPokedexDataArrows:
+	ld a, [wDexNavigationKeys]
+	and a
+	ret z
+	ld a, PAD_B
+	ld [wDexNavigationKeys], a
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
+	call IndexToPokedex
+	call SeekToPreviousSeenPokemon
+	jr c, .checkRight
+	ld a, $cd
+	ldcoord_a 1, 17
+	ld hl, wDexNavigationKeys
+	set B_PAD_LEFT, [hl]
+.checkRight
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
+	call IndexToPokedex
+	call SeekToNextSeenPokemon
+	jr c, .done
+	ld a, $ce
+	ldcoord_a 18, 17
+	ld hl, wDexNavigationKeys
+	set B_PAD_RIGHT, [hl]
+.done
+	ld a, [wDexEntrySpecies]
+	ld [wPokedexNum], a
+	ret
+
+SeekToPreviousSeenPokemon:
+	ld a, [wPokedexNum]
+	cp 1
+	jr z, .notFound
+.loop
+	dec a
+	ld [wPokedexNum], a
+	ld hl, wPokedexSeen
+	call IsPokemonBitSet
+	ret nz
+	ld a, [wPokedexNum]
+	cp 1
+	jr nz, .loop
+.notFound
+	scf
+	ret
+
+SeekToNextSeenPokemon:
+	ld a, [wPokedexNum]
+	cp NUM_POKEMON
+	jr nc, .notFound
+.loop
+	inc a
+	ld [wPokedexNum], a
+	ld hl, wPokedexSeen
+	call IsPokemonBitSet
+	ret nz
+	ld a, [wPokedexNum]
+	cp NUM_POKEMON
+	jr c, .loop
+.notFound
+	scf
+	ret
+
+PokedexDataUI:
+	INCBIN "gfx/pokedex/left_right.1bpp"
 
 PrintLevelUpMoveLine:
 	push de
