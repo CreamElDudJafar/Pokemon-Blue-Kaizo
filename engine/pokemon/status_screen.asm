@@ -99,8 +99,6 @@ StatusScreen:
 	ld hl, vChars2 tile $72
 	lb bc, BANK(PTile), 1
 	call CopyVideoDataDouble ; bold P (for PP)
-	ldh a, [hTileAnimations]
-	push af
 	xor a
 	ldh [hTileAnimations], a
 IF GEN_2_GRAPHICS
@@ -169,52 +167,15 @@ ENDC
 	call PrintNumber ; ID Number
 	ld d, STATUS_SCREEN_STATS_BOX
 	call PrintStatsBox
-	xor a
-	ld [wDumbByteToToggleStatusScreen], a
+	ld a, [wDumbByteToToggleStatusScreen]
+	and a
+	call nz, PrintStatsBox_DVs
 	call Delay3
 	call GBPalNormal
 	hlcoord 1, 0
 	call LoadFlippedFrontSpriteByMonIndex ; draw Pokémon picture
 	ld a, [wCurPartySpecies]
 	call PlayCry
-.continue
-; new, to cycle through the different stat printers
-	call JoypadLowSensitivity
-	ldh a, [hJoy5]
-	and PAD_A | PAD_B | PAD_SELECT
-	jr z, .continue
-	ldh a, [hJoy5]
-	and PAD_SELECT
-	jr z, .vanilla
-; we call the next stat printer
-.test
-	SetEvent EVENT_PRESSED_FOR_INFO_IN_STATUS_SCREEN
-	ld a, [wDumbByteToToggleStatusScreen]
-	and a
-	jr z, .advanceTo1
-	cp 1
-; return to 0
-	call ClearStatsValues
-	call ClearCurHpMaxHP
-	hlcoord 11, 3
-	predef DrawHP
-	xor a
-	ld [wDumbByteToToggleStatusScreen], a
-	ld d, a
-	call PrintStatsBox
-	jr .continue
-.advanceTo1
-	inc a
-	ld [wDumbByteToToggleStatusScreen], a
-	call PrintStatsBox_DVs
-	jr .continue
-.vanilla
-; back to vanilla
-;	call WaitForTextScrollButtonPress
-	xor a
-	ld [wDumbByteToToggleStatusScreen], a
-	pop af
-	ldh [hTileAnimations], a
 	ret
 
 .GetStringPointer
@@ -438,8 +399,6 @@ ClearStatsValues: ; new
 	ret
 
 StatusScreen2:
-	ldh a, [hTileAnimations]
-	push af
 	xor a
 	ldh [hTileAnimations], a
 	ldh [hAutoBGTransferEnabled], a
@@ -578,15 +537,7 @@ ENDC
 	ld a, $1
 	ldh [hAutoBGTransferEnabled], a
 	call Delay3
-	call WaitForTextScrollButtonPress
-	pop af
-	ldh [hTileAnimations], a
-	ld hl, wStatusFlags2
-	res BIT_NO_AUDIO_FADE_OUT, [hl]
-	ld a, $77
-	ldh [rAUDVOL], a
-	call GBPalWhiteOut
-	jp ClearScreen
+	ret
 
 CalcExpToLevelUp:
 	ld a, [wLoadedMonLevel]
@@ -630,4 +581,111 @@ StatusScreen_PrintPP:
 	add hl, de
 	dec c
 	jr nz, StatusScreen_PrintPP
+	ret
+
+
+StatusScreenOriginal:
+	xor a
+	jr StatusScreenCommon
+
+StatusScreenLoop:
+	ld a, 1
+StatusScreenCommon:
+	ld [wStatusScreenBrowseParty], a
+	xor a
+	ld [wDumbByteToToggleStatusScreen], a
+	ldh a, [hTileAnimations]
+	push af
+.displayNextMon
+	call StatusScreen
+.waitStatsInput
+	ld a, PAD_A | PAD_B | PAD_SELECT
+	call PokemonStatusWaitForAllowedButtons
+	bit B_PAD_B, a
+	jr nz, .exitStatus
+	bit B_PAD_UP, a
+	jr nz, .prevMon
+	bit B_PAD_DOWN, a
+	jr nz, .nextMon
+	bit B_PAD_SELECT, a
+	jr nz, .toggleDVs
+	call StatusScreen2
+	ld a, PAD_A | PAD_B
+	call PokemonStatusWaitForAllowedButtons
+	bit B_PAD_B, a
+	jr nz, .exitStatus
+	bit B_PAD_UP, a
+	jr nz, .prevMon
+	bit B_PAD_DOWN, a
+	jr nz, .nextMon
+.exitStatus
+	xor a
+	ld [wDumbByteToToggleStatusScreen], a
+	ld [wStatusScreenBrowseParty], a
+	pop af
+	ldh [hTileAnimations], a
+	ld hl, wStatusFlags2
+	res BIT_NO_AUDIO_FADE_OUT, [hl]
+	ld a, $77
+	ldh [rAUDVOL], a
+	call GBPalWhiteOut
+	jp ClearScreen
+.toggleDVs
+	SetEvent EVENT_PRESSED_FOR_INFO_IN_STATUS_SCREEN
+	ld a, [wDumbByteToToggleStatusScreen]
+	and a
+	jr z, .showDVs
+	call ClearStatsValues
+	call ClearCurHpMaxHP
+	hlcoord 11, 3
+	predef DrawHP
+	xor a
+	ld [wDumbByteToToggleStatusScreen], a
+	ld d, a
+	call PrintStatsBox
+	jr .waitStatsInput
+.showDVs
+	inc a
+	ld [wDumbByteToToggleStatusScreen], a
+	call PrintStatsBox_DVs
+	jr .waitStatsInput
+.nextMon
+	ld hl, wWhichPokemon
+	inc [hl]
+	jr .saveSelection
+.prevMon
+	ld hl, wWhichPokemon
+	dec [hl]
+.saveSelection
+	ld a, [hl]
+	ld [wPartyAndBillsPCSavedMenuItem], a
+	jp .displayNextMon
+
+PokemonStatusWaitForAllowedButtons:
+	ld b, a
+	ld a, [wStatusScreenBrowseParty]
+	and a
+	jr z, .waitForButtonPress
+	ld a, [wMonDataLocation]
+	and a ; PLAYER_PARTY_DATA
+	jr nz, .waitForButtonPress
+	ld a, [wWhichPokemon]
+	and a
+	jr z, .checkDown
+	set B_PAD_UP, b
+.checkDown
+	ld a, [wPartyCount]
+	dec a
+	ld c, a
+	ld a, [wWhichPokemon]
+	cp c
+	jr nc, .waitForButtonPress
+	set B_PAD_DOWN, b
+.waitForButtonPress
+	push bc
+	call JoypadLowSensitivity
+	pop bc
+	ldh a, [hJoy5]
+	and b
+	jr z, .waitForButtonPress
 	ret
